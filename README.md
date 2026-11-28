@@ -13,7 +13,7 @@ read all of it before you ship it.
 | `IndieCrumbUsage` | `Usage`: `recordUse()`, `add(_:_:)`, `start(pro:)`, `pingIfDue(pro:)` | Foundation |
 | `IndieCrumbCrash` | `CrashReporter`: `start()`, `pending`, `send(_:)`, `discard(_:)`, `sendAll()` | MetricKit |
 | `IndieCrumbUI` | `ReportProblemView` sheet, `PrivacySection` (one Settings row), `PrivacySummary` | SwiftUI |
-| `IndieCrumbCrashUI` | `CrashAsk.start(reporter, core:)`: the after-crash prompt (macOS); `ReportCrash.latest(reporter)`: offers the last crash in the sheet | SwiftUI, MetricKit |
+| `IndieCrumbCrashUI` | `CrashAsk.start(reporter, core:)`: the after-crash prompt (macOS); `CrashAsk.report(reporter, core:)`: the Problem Report window alone, after the app asked in its own words; `ReportCrash.latest(reporter)`: offers the last crash in the sheet | SwiftUI, MetricKit |
 
 ```swift
 .package(url: "https://github.com/samhqapp/indiecrumb-swift", from: "0.3.0")
@@ -154,7 +154,7 @@ At most 64 KB, 200 frames, strings at most 256 characters; the server refuses un
 | `version`, `build` | the crashed run's version and build, from MetricKit |
 | `os`, `os_major`, `arch` | as in the ping |
 | `frames` | up to 200 `{image, offset, debug_id}` of the crashed thread (for an exception, the throw's stack from `objc_exception_throw`): the binary's name only, the hex offset into its text segment, and its UUID |
-| `context` | only on crashes caught in the app (macOS): `commit` (from `start(commit:)`), `model` (`hw.model`), `tool` (the key window's identifier), `uptime` seconds, `memory` MB, and `crumbs`, the last 30 names from window key and close events plus `CrashContext.crumb(_:)`. Names keep only `A-Z a-z 0-9 . _ : -`, at most 64 characters |
+| `context` | only on crashes caught in the app (macOS): `commit` (from `start(commit:)`), `model` (`hw.model`), `tool` (the key window's identifier, or `CrashContext.setTool(_:)`), `uptime` seconds, `memory` MB, and `crumbs`, the last 30 names from window key and close events plus `CrashContext.crumb(_:)`. Names keep only `A-Z a-z 0-9 . _ : -`, at most 64 characters |
 
 ## Tests
 

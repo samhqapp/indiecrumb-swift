@@ -21,6 +21,15 @@ public enum CrashContext {
     nonisolated(unsafe) static var tool = ""
     static let lock = NSLock()
 
+    /// Sets the `tool` a crash names, for a process whose windows rarely become key, such as a helper app.
+    /// The next key window replaces it.
+    public static func setTool(_ id: String) {
+        lock.withLock {
+            tool = clean(id)
+            render()
+        }
+    }
+
     /// Adds one event name to the ring, such as `tool:ruler`. Other characters become `_`.
     public static func crumb(_ name: String) {
         lock.withLock {

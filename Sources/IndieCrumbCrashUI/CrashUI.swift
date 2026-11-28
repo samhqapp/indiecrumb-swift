@@ -46,6 +46,15 @@ import AppKit
         }
     }
 
+    /// Opens the Problem Report window for the newest crash in `reporter`, with no alert first: for an app that
+    /// already asked in its own words, such as after a helper process crashed. False when no crash waits.
+    @discardableResult
+    public static func report(_ reporter: CrashReporter, core: IndieCrumb, pro: Bool = false, appName: String? = nil) -> Bool {
+        guard window == nil, let crash = ReportCrash.latest(reporter) else { return false }
+        answer(.alertFirstButtonReturn, ReportProblemModel(core: core, pro: pro, crash: crash, appName: appName, asking: true))
+        return true
+    }
+
     /// The macOS 27 crash alert. Critical style draws the caution icon over the app icon.
     static func alert(_ appName: String) -> NSAlert {
         let a = NSAlert()
