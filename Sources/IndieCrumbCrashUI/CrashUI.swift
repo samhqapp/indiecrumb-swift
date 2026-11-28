@@ -128,15 +128,21 @@ import AppKit
         let dt = details.documentView as! NSTextView
         dt.isEditable = false; dt.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         dt.textContainerInset = NSSize(width: 2, height: 5)
-        add(details, NSRect(x: 99, y: 220, width: 880, height: H - 278))   // the only part that shrinks on a short screen
-
-        // A push button paints 6 pt inside its frame on each side and 2 pt top and bottom: 121 x 28 shows Apple's 109 x 24 bezel.
-        send.bezelStyle = .push; send.keyEquivalent = "\r"; send.target = self; send.action = #selector(sendPressed)
-        send.sizeToFit()
-        let sw = max(122, send.frame.width + 8)
-        add(send, NSRect(x: 985 - sw, y: H - 46, width: sw, height: 28))
-        dont.bezelStyle = .push; dont.keyEquivalent = "\u{1b}"; dont.target = self; dont.action = #selector(dontPressed)
-        add(dont, NSRect(x: 985 - sw - 1 - 121, y: H - 46, width: 121, height: 28))
+        // Dialog button row: right edge on the fields' edge, primary last, 12 pt apart, 20 pt from the bottom.
+        // The push bezel fills its whole frame on macOS 26+, so the frames themselves keep the gap.
+        send.keyEquivalent = "\r"; send.target = self; send.action = #selector(sendPressed)
+        dont.keyEquivalent = "\u{1b}"; dont.target = self; dont.action = #selector(dontPressed)
+        var right: CGFloat = 979
+        var top = H
+        for b in [send, dont] {
+            b.bezelStyle = .push
+            b.sizeToFit()
+            let w = max(b.frame.width + 16, 110), h = b.frame.height
+            top = H - 20 - h
+            add(b, NSRect(x: right - w, y: top, width: w, height: h))
+            right -= w + 12
+        }
+        add(details, NSRect(x: 99, y: 220, width: 880, height: top - 12 - 220))   // the only part that shrinks on a short screen
 
         for x: NSView in [comment, details, ct, dt, send, dont] { x.focusRingType = .none }
         showText()
