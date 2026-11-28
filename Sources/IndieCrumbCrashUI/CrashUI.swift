@@ -29,10 +29,10 @@ import AppKit
     static var asking = false
 
     /// Call once, early at launch, instead of `reporter.start()`. Asks now when a crash waits on disk,
-    /// or later in this run when MetricKit delivers one.
-    public static func start(_ reporter: CrashReporter, core: IndieCrumb, pro: Bool = false) {
+    /// or later in this run when MetricKit delivers one. `commit` is the build's git commit for the crash context.
+    public static func start(_ reporter: CrashReporter, core: IndieCrumb, pro: Bool = false, commit: String? = nil) {
         reporter.onNewCrash = { Task { @MainActor in show(reporter, core: core, pro: pro) } }
-        reporter.start()
+        reporter.start(commit: commit)
         show(reporter, core: core, pro: pro)
     }
 
