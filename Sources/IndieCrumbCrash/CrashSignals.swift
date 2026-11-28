@@ -6,6 +6,7 @@ import MachO
 
 /// Catches fatal signals (SEGV, BUS, ILL, FPE, TRAP, and ABRT, which uncaught exceptions and Swift
 /// traps end in), saves the crash file the same way MetricKit's are saved, then ends with `_exit`.
+/// A crash from an Objective-C exception carries the exception's name, reason and throw-site frames.
 /// The process never dies from a signal, so macOS makes no .ips report and shows no "quit
 /// unexpectedly" alert; the app's own prompt asks at the next launch.
 /// shortcut: crashes no handler can catch (SIGKILL from the OS, a watchdog or memory kill, a fault
@@ -21,6 +22,20 @@ enum CrashSignals {
     nonisolated(unsafe) static var buf = UnsafeMutablePointer<UInt8>.allocate(capacity: capacity)
     nonisolated(unsafe) static var path = UnsafeMutablePointer<CChar>.allocate(capacity: 1100)
     nonisolated(unsafe) static var len = 0
+
+    // The last Objective-C exception thrown, rendered at throw time so the handler only copies bytes.
+    // AppKit's display cycle catches an exception and traps (SIGTRAP) without the uncaught-exception
+    // handler, and the throw site is already unwound by then; only the throw itself still knows both.
+    static let thrownCapacity = 1400   // 220 characters, each at most 6 bytes once JSON-escaped
+    nonisolated(unsafe) static var thrown = UnsafeMutablePointer<UInt8>.allocate(capacity: thrownCapacity)
+    nonisolated(unsafe) static var thrownLen = 0
+    nonisolated(unsafe) static var thrownStack = UnsafeMutablePointer<UInt>.allocate(capacity: 200)
+    nonisolated(unsafe) static var thrownCount = 0
+    nonisolated(unsafe) static var thrownThread: pthread_t?
+    nonisolated(unsafe) static var thrownAt: UInt64 = 0
+    nonisolated(unsafe) static var previousPreprocessor: (@convention(c) (Any) -> Any)?
+    static let thrownLock = NSLock()
+    static let thrownWindow: UInt64 = 2_000_000_000   // ns: a trap this soon after a throw on the same thread is that throw's
 
     /// Prepares every byte the handler needs, then installs it. Once per process.
     static func install(dir url: URL, version: String, build: String) {
@@ -41,6 +56,37 @@ enum CrashSignals {
         action.sa_flags = SA_SIGINFO | SA_ONSTACK
         sigemptyset(&action.sa_mask)
         for s in signals { sigaction(s, &action, nil) }
+        previousPreprocessor = objc_setExceptionPreprocessor(onThrow)
+    }
+
+    /// Keeps the exception's name, reason and throw-site frames for a crash that may follow.
+    /// shortcut: a Swift trap within 2 s of a caught exception on the same thread is reported with that
+    /// exception's name and frames; that pairing is rare enough to leave.
+    static func remember(_ e: NSException) {
+        let text = scrub(e.name.rawValue + ": " + (e.reason ?? ""), max: 220)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard let quoted = try? encoder.encode(text), quoted.count >= 2 else { return }
+        // CoreFoundation records the stack from inside this preprocessor; start it at objc_exception_throw.
+        var stack = e.callStackReturnAddresses.isEmpty ? Thread.callStackReturnAddresses : e.callStackReturnAddresses
+        var info = Dl_info()
+        if let i = stack.firstIndex(where: { dladdr(UnsafeRawPointer(bitPattern: $0.uintValue), &info) != 0
+            && info.dli_fname.map { String(cString: $0).hasSuffix("/libobjc.A.dylib") } == true }) {
+            stack = Array(stack[i...])
+        }
+        thrownLock.withLock {
+            thrownLen = 0
+            for b in quoted.dropFirst().dropLast() where thrownLen < thrownCapacity { thrown[thrownLen] = b; thrownLen += 1 }
+            thrownCount = 0
+            for a in stack.prefix(200) { thrownStack[thrownCount] = a.uintValue; thrownCount += 1 }
+            thrownThread = pthread_self()
+            thrownAt = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        }
+    }
+
+    static func thrownHere() -> Bool {
+        guard thrownLen > 0, let t = thrownThread, pthread_equal(t, pthread_self()) != 0 else { return false }
+        return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) &- thrownAt < thrownWindow
     }
 
     static func put(_ bytes: UnsafePointer<UInt8>, _ count: Int) {
@@ -122,8 +168,17 @@ enum CrashSignals {
         len = 0
         put(head)
         put("\"time\":"); dec(now)
-        put(",\"message\":\""); put(message(sig)); put("\",\"frames\":[")
-        if let mc = context?.pointee.uc_mcontext {
+        // An uncaught exception ends in SIGABRT, one AppKit caught in SIGTRAP: name it and use the throw's frames.
+        let exception = (sig == SIGTRAP || sig == SIGABRT) && thrownHere()
+        put(",\"message\":\""); put(message(sig))
+        if exception { put(" / "); put(thrown, thrownLen) }
+        put("\",\"frames\":[")
+        if exception {
+            var count = 0
+            for i in 0..<thrownCount where len < capacity - 1000 {
+                if frame(thrownStack[i] & 0x7FFF_FFFF_FFFF, first: count == 0) { count += 1 }
+            }
+        } else if let mc = context?.pointee.uc_mcontext {
             #if arch(arm64)
             var pc = UInt(mc.pointee.__ss.__pc), fp = UInt(mc.pointee.__ss.__fp)
             #else
@@ -162,6 +217,12 @@ enum CrashSignals {
         }
         close(fd)
     }
+}
+
+private func onThrow(_ object: Any) -> Any {
+    let object = CrashSignals.previousPreprocessor?(object) ?? object   // CoreFoundation's records the throw's frames
+    if let e = object as? NSException { CrashSignals.remember(e) }
+    return object
 }
 
 private func onCrashSignal(_ sig: Int32, _ info: UnsafeMutablePointer<__siginfo>?, _ context: UnsafeMutableRawPointer?) {

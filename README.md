@@ -149,12 +149,12 @@ at most 256 characters).
 | Field | Value |
 |---|---|
 | `kind` | `crash` |
-| `message` | exception and signal names plus the termination or exception reason, home paths replaced with `~` |
+| `message` | exception and signal names plus the termination or exception reason, home paths replaced with `~`; an Objective-C exception (also one AppKit catches and then traps on) adds `Name: reason`, at most 220 characters |
 | `file`, `line` | empty and `0` (for Rust panics only) |
 | `time` | Unix seconds of the crash |
 | `version`, `build` | the crashed run's version and build, from MetricKit |
 | `os`, `os_major`, `arch` | as in the ping |
-| `frames` | up to 200 `{image, offset, debug_id}` of the crashed thread: the binary's name only, the hex offset into its text segment, and its UUID |
+| `frames` | up to 200 `{image, offset, debug_id}` of the crashed thread (for an exception, the throw's stack from `objc_exception_throw`): the binary's name only, the hex offset into its text segment, and its UUID |
 
 ## Tests
 

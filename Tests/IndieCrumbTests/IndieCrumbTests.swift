@@ -400,6 +400,20 @@ final class ReportProblemTests: XCTestCase {
         XCTAssertEqual(r.frames.count, 1)
         XCTAssertEqual(r.frames[0].image, "libsystem_malloc.dylib")
         XCTAssertEqual(r.frames[0].debug_id?.count, 36)
+        cr.discard(r.id)
+
+        // An exception thrown just before a trap names the crash; quotes, newlines and home paths survive the JSON safely.
+        CrashSignals.remember(NSException(name: .genericException, reason: "bad \"pass\"\nfile \(NSHomeDirectory())/notes.txt"))
+        CrashSignals.save(SIGTRAP, &ctx)
+        let e = try XCTUnwrap(cr.pending.first)
+        XCTAssertEqual(e.message, "EXC_BREAKPOINT / SIGTRAP / NSGenericException: bad \"pass\"\nfile ~/notes.txt")
+        XCTAssertFalse(e.message.contains(NSUserName()))
+        XCTAssertTrue(e.frames.contains { $0.image == "IndieCrumbTests" }, "the thrower's frames, not the signal's")
+        cr.discard(e.id)
+
+        // A memory fault never borrows the exception.
+        CrashSignals.save(SIGSEGV, &ctx)
+        XCTAssertEqual(try XCTUnwrap(cr.pending.first).message, "EXC_BAD_ACCESS / SIGSEGV")
     }
 }
 
