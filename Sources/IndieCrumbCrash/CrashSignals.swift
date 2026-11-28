@@ -175,7 +175,7 @@ enum CrashSignals {
         put("\",\"frames\":[")
         if exception {
             var count = 0
-            for i in 0..<thrownCount where len < capacity - 1000 {
+            for i in 0..<thrownCount where len < capacity - 6000 {
                 if frame(thrownStack[i] & 0x7FFF_FFFF_FFFF, first: count == 0) { count += 1 }
             }
         } else if let mc = context?.pointee.uc_mcontext {
@@ -187,7 +187,7 @@ enum CrashSignals {
             let top = UInt(bitPattern: pthread_get_stackaddr_np(pthread_self()))
             let bottom = top - UInt(pthread_get_stacksize_np(pthread_self()))
             var count = 0
-            while count < 200 && len < capacity - 1000 {
+            while count < 200 && len < capacity - 6000 {
                 if frame(pc & 0x7FFF_FFFF_FFFF, first: count == 0) { count += 1 }   // the mask drops pointer-auth bits
                 guard fp >= bottom, fp + 16 <= top, fp % 8 == 0,
                       let p = UnsafePointer<UInt>(bitPattern: fp) else { break }
@@ -197,7 +197,14 @@ enum CrashSignals {
                 fp = next
             }
         }
-        put("]}")
+        put("]")
+        if CrashContext.started != 0 {
+            let c = CrashContext.current
+            put(",\"context\":{"); put(CrashContext.fixed); put(CrashContext.live[c], CrashContext.liveLen[c])
+            put("\"uptime\":"); dec(Int((clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - CrashContext.started) / 1_000_000_000))
+            put(",\"memory\":"); dec(CrashContext.memoryMB()); put("}")
+        }
+        put("}")
         var n = 0
         for c in dir { path[n] = CChar(bitPattern: c); n += 1 }
         let saved = len   // the file name is built in the buffer after the body

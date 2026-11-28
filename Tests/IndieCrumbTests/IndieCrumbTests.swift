@@ -400,7 +400,23 @@ final class ReportProblemTests: XCTestCase {
         XCTAssertEqual(r.frames.count, 1)
         XCTAssertEqual(r.frames[0].image, "libsystem_malloc.dylib")
         XCTAssertEqual(r.frames[0].debug_id?.count, 36)
+        XCTAssertNil(r.context, "no context before CrashContext.install")
         cr.discard(r.id)
+
+        // The context: commit, model, names only, uptime and memory.
+        CrashContext.install(commit: "C676873842616A6CD5FA34952CC3053241EE3E52")
+        for i in 0..<35 { CrashContext.crumb("tool:ruler \(i)") }
+        CrashContext.crumb("note \"secret\" \(NSHomeDirectory())")
+        CrashSignals.save(SIGSEGV, &ctx)
+        let x = try XCTUnwrap(cr.pending.first?.context)
+        XCTAssertEqual(x.commit, "c676873842616a6cd5fa34952cc3053241ee3e52")
+        XCTAssertTrue(x.model?.hasPrefix("Mac") == true || x.model?.contains(",") == true, x.model ?? "")
+        XCTAssertEqual(x.crumbs?.count, 30)
+        XCTAssertEqual(x.crumbs?.first, "tool:ruler_6")
+        XCTAssertFalse(x.crumbs?.last?.contains(NSUserName()) ?? true)
+        XCTAssertTrue(x.crumbs?.allSatisfy { $0.range(of: "^[A-Za-z0-9._:-]{1,64}$", options: .regularExpression) != nil } == true)
+        XCTAssertGreaterThan(x.memory, 0)
+        cr.discard(try XCTUnwrap(cr.pending.first).id)
 
         // An exception thrown just before a trap names the crash; quotes, newlines and home paths survive the JSON safely.
         CrashSignals.remember(NSException(name: .genericException, reason: "bad \"pass\"\nfile \(NSHomeDirectory())/notes.txt"))

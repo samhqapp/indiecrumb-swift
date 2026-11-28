@@ -27,9 +27,20 @@ public struct CrashReport: Codable, Sendable {
     public var os_major = Platform.osMajor
     public var arch = Platform.arch
     public var frames: [CrashFrame]
+    public var context: Context?
+
+    /// What the app was doing (`CrashContext`); only crashes caught in-process carry it.
+    public struct Context: Codable, Sendable {
+        public var commit: String?
+        public var model: String?
+        public var tool: String?
+        public var uptime = 0
+        public var memory = 0
+        public var crumbs: [String]?
+    }
 
     enum CodingKeys: String, CodingKey {
-        case kind, message, file, line, time, version, build, os, os_major, arch, frames
+        case kind, message, file, line, time, version, build, os, os_major, arch, frames, context
     }
 }
 
@@ -50,8 +61,10 @@ public final class CrashReporter: NSObject, MXMetricManagerSubscriber, @unchecke
     public init(_ core: IndieCrumb) { self.core = core }
 
     /// Subscribe early at launch, so the last run's crash arrives in this run.
-    public func start() {
+    /// `commit` is the build's git commit, sent with a crash's context.
+    public func start(commit: String? = nil) {
         #if os(macOS)
+        CrashContext.install(commit: commit)
         CrashSignals.install(dir: dir, version: core.version, build: core.build)
         #endif
         MXMetricManager.shared.add(self)

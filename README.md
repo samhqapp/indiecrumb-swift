@@ -143,8 +143,7 @@ The server stores only daily totals per app, version, OS, arch and channel.
 
 ### `POST /ic/v1/crash` (`IndieCrumbCrash`)
 
-The server route is not built yet; this is the planned shape (at most 64 KB, 200 frames, strings
-at most 256 characters).
+At most 64 KB, 200 frames, strings at most 256 characters; the server refuses unknown fields.
 
 | Field | Value |
 |---|---|
@@ -155,6 +154,7 @@ at most 256 characters).
 | `version`, `build` | the crashed run's version and build, from MetricKit |
 | `os`, `os_major`, `arch` | as in the ping |
 | `frames` | up to 200 `{image, offset, debug_id}` of the crashed thread (for an exception, the throw's stack from `objc_exception_throw`): the binary's name only, the hex offset into its text segment, and its UUID |
+| `context` | only on crashes caught in the app (macOS): `commit` (from `start(commit:)`), `model` (`hw.model`), `tool` (the key window's identifier), `uptime` seconds, `memory` MB, and `crumbs`, the last 30 names from window key and close events plus `CrashContext.crumb(_:)`. Names keep only `A-Z a-z 0-9 . _ : -`, at most 64 characters |
 
 ## Tests
 
