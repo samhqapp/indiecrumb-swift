@@ -61,7 +61,7 @@ enum CrashSignals {
 
     /// Keeps the exception's name, reason and throw-site frames for a crash that may follow.
     /// shortcut: a Swift trap within 2 s of a caught exception on the same thread is reported with that
-    /// exception's name and frames; that pairing is rare enough to leave.
+    /// exception's name and frames; clear the slot on catch if a report ever shows a wrong pairing.
     static func remember(_ e: NSException) {
         let text = scrub(e.name.rawValue + ": " + (e.reason ?? ""), max: 220)
         let encoder = JSONEncoder()
