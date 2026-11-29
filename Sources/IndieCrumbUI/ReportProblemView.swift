@@ -146,6 +146,7 @@ struct ReportForm: View {
             }
         }
         .formStyle(.grouped)
+        .scrollEdgeFade()
         #if os(macOS)
         .scrollContentBackground(.hidden)   // one sheet color behind the form and the buttons
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image]) { result in

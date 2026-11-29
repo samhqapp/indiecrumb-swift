@@ -154,6 +154,7 @@ import AppKit
         add(details, NSRect(x: 99, y: 220, width: 880, height: top - 12 - 220))   // the only part that shrinks on a short screen
 
         for x: NSView in [comment, details, ct, dt, send, dont] { x.focusRingType = .none }
+        ScrollEdgeFade.install(on: comment); ScrollEdgeFade.install(on: details)
         showText()
         initialFirstResponder = ct
         center()
