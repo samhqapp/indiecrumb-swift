@@ -234,6 +234,28 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(u.lock.withLock { u.load() }.uses, 1)
         XCTAssertNil(u.lock.withLock { u.load() }.lastDay)
     }
+
+    func testDevBuildSkipsLivePing() {
+        let c = IndieCrumb(endpoint: URL(string: "https://x.test/")!, key: "ic_pub_test", enabled: true,
+                           directory: tempDir("devskip"))
+        XCTAssertTrue(c.isDevBuild)
+        XCTAssertEqual(Usage(c).pingIfDue(pro: false), .off)
+    }
+
+    func testDelayedStartCanPingNowAfterUnlock() {
+        let m = Mock()
+        let clock = Clock()
+        let u = Usage(core(tempDir("delay"), m, clock))
+        let proLock = NSLock()
+        nonisolated(unsafe) var isPro = false
+        u.start(pro: { proLock.withLock { isPro } }, delay: 300)
+        XCTAssertTrue(m.sent.isEmpty)
+        proLock.withLock { isPro = true }
+        u.pingNow()
+        u.queue.sync {}
+        XCTAssertEqual(m.sent.count, 1)
+        XCTAssertEqual(m.json(0)["pro"] as? Bool, true)
+    }
 }
 
 final class CrashTests: XCTestCase {

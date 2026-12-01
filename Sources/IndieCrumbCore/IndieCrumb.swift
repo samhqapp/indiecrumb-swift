@@ -37,6 +37,7 @@ public final class IndieCrumb: @unchecked Sendable {
     public let build: String
     public let directory: URL
     let transport: Transport
+    package let usesDefaultTransport: Bool
     package let now: @Sendable () -> Date
     let lock = NSLock() // guards state and enabledFlag
     let sendLock = NSLock() // one send at a time
@@ -57,6 +58,7 @@ public final class IndieCrumb: @unchecked Sendable {
         self.build = build ?? info["CFBundleVersion"] as? String ?? ""
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "app").appendingPathComponent("IndieCrumb")
+        self.usesDefaultTransport = transport == nil
         self.transport = transport ?? IndieCrumb.urlSession
         self.now = now
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true,
@@ -252,6 +254,17 @@ public final class IndieCrumb: @unchecked Sendable {
         if let d = try? JSONEncoder().encode(state) {
             try? writePrivate(d, to: directory.appendingPathComponent("state.json"))
         }
+    }
+
+    /// True for Debug builds or unbundled binaries (version "0") using the live default transport.
+    /// Prevents local dev runs and Debug test copies from polluting production usage counts.
+    package var isDevBuild: Bool {
+        guard usesDefaultTransport else { return false }
+        #if DEBUG
+        return true
+        #else
+        return version == "0"
+        #endif
     }
 
     // For tests.

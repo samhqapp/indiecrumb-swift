@@ -1,3 +1,6 @@
+#if canImport(AppKit)
+import AppKit
+#endif
 import Foundation
 import IndieCrumbCore
 
@@ -17,6 +20,8 @@ public final class Usage: @unchecked Sendable {
     let lock = NSLock()
     let queue = DispatchQueue(label: "IndieCrumbUsage", qos: .utility)
     var timer: DispatchSourceTimer?
+    var proProvider: @Sendable () -> Bool = { false }
+    var observer: NSObjectProtocol?
     var file: URL { core.directory.appendingPathComponent("usage.json") }
 
     /// The release channel the ping reports. The server keeps each channel's totals apart.
@@ -33,6 +38,17 @@ public final class Usage: @unchecked Sendable {
     /// Counts one use of the app's main action. Cheap; safe from any thread.
     public func recordUse() { change { $0.uses += 1 } }
 
+    #if canImport(AppKit)
+    /// Counts each time the app comes to the front as one use. For window apps without their own `recordUse()` calls.
+    public func countActivations() {
+        lock.withLock {
+            guard observer == nil else { return }
+            observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                                                              queue: nil) { [weak self] _ in self?.recordUse() }
+        }
+    }
+    #endif
+
     /// Adds to a named counter. The project defines the names on the dashboard; the server drops others.
     /// At most 16 names are kept.
     public func add(_ name: String, _ n: Int = 1) {
@@ -42,22 +58,38 @@ public final class Usage: @unchecked Sendable {
         }
     }
 
-    /// Pings now when due, then checks every hour while the app runs. `pro` is read at each ping.
-    public func start(pro: @escaping @Sendable () -> Bool = { false }) {
+    /// Pings after `delay` when due, then checks every hour while the app runs. `pro` is read at each ping.
+    /// Pass a short `delay` (such as 90 s) on an unlicensed launch so a buyer who activates right away is counted as Pro on day one.
+    public func start(pro: @escaping @Sendable () -> Bool = { false }, delay: TimeInterval = 0) {
         lock.withLock {
+            proProvider = pro
             guard timer == nil else { return }
             let t = DispatchSource.makeTimerSource(queue: queue)
-            t.schedule(deadline: .now(), repeating: 3600, leeway: .seconds(60))
-            t.setEventHandler { [weak self] in self?.pingIfDue(pro: pro()) }
+            t.schedule(deadline: .now() + max(0, delay), repeating: 3600, leeway: .seconds(delay > 0 ? 5 : 60))
+            t.setEventHandler { [weak self] in
+                guard let self else { return }
+                let isPro = self.lock.withLock { self.proProvider }
+                self.pingIfDue(pro: isPro())
+            }
             t.resume()
             timer = t
+        }
+    }
+
+    /// Sends today's ping right away on the background queue if none went today. Call right after license
+    /// activation so a delayed unlicensed launch reports `pro: true` on day one.
+    public func pingNow() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let isPro = self.lock.withLock { self.proProvider }
+            self.pingIfDue(pro: isPro())
         }
     }
 
     /// Sends the ping when none went today (UTC). Nil when not due. Blocking. A failed ping keeps its
     /// counts for the next try; it is never queued, so a late ping can't count for the wrong day.
     @discardableResult public func pingIfDue(pro: Bool) -> Delivery? {
-        guard core.isEnabled else { return .off }
+        guard core.isEnabled, !core.isDevBuild else { return .off }
         let t = core.now()
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!
