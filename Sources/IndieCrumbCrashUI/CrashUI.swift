@@ -26,7 +26,7 @@ import AppKit
 /// "Send to Developer"; Ignore, "Don't Send" and closing delete the crash, so it asks once.
 @MainActor public enum CrashAsk {
     static var window: ProblemReportWindow?
-    static var asking = false
+    static var asking: AlertAnswer?
 
     /// Call once, early at launch, instead of `reporter.start()`. Asks now when a crash waits on disk,
     /// or later in this run when MetricKit delivers one. `commit` is the build's git commit for the crash context.
@@ -37,12 +37,37 @@ import AppKit
     }
 
     static func show(_ reporter: CrashReporter, core: IndieCrumb, pro: Bool) {
-        guard !asking, window == nil, let crash = ReportCrash.latest(reporter) else { return }
-        asking = true
-        Task { @MainActor in   // after launch finishes, so the modal alert never blocks the app's own setup
-            let model = ReportProblemModel(core: core, pro: pro, crash: crash, asking: true)
-            answer(alert(model.appName).runModal(), model)
-            asking = false
+        guard asking == nil, window == nil, let crash = ReportCrash.latest(reporter) else { return }
+        // Never runModal: a modal loop inside a main-actor job holds the main actor, so the app's own setup
+        // (every later Task on the main actor) waits until the person answers, and the alert may sit unseen.
+        let model = ReportProblemModel(core: core, pro: pro, crash: crash, asking: true)
+        let ask = AlertAnswer(alert(model.appName), model)
+        asking = ask
+        ask.alert.layout()
+        ask.alert.window.center()
+        if NSApp.isActive { ask.alert.window.makeKeyAndOrderFront(nil) } else { ask.alert.window.orderFrontRegardless() }
+    }
+
+    /// The crash alert's buttons, answered without a modal loop.
+    @MainActor final class AlertAnswer: NSObject {
+        let alert: NSAlert
+        let model: ReportProblemModel
+
+        init(_ alert: NSAlert, _ model: ReportProblemModel) {
+            self.alert = alert
+            self.model = model
+            super.init()
+            for (index, button) in alert.buttons.enumerated() {
+                button.tag = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + index
+                button.target = self
+                button.action = #selector(pressed(_:))
+            }
+        }
+
+        @objc func pressed(_ sender: NSButton) {
+            alert.window.close()
+            CrashAsk.asking = nil
+            CrashAsk.answer(NSApplication.ModalResponse(rawValue: sender.tag), model)
         }
     }
 
