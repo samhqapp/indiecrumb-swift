@@ -225,6 +225,32 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(m.json(1)["uses"] as? Int, 0)
     }
 
+    func testUpdateSameDaySendsOneMovePing() throws {
+        let m = Mock()
+        let clock = Clock()
+        let dir = tempDir("pingmove")
+        XCTAssertEqual(Usage(core(dir, m, clock)).pingIfDue(pro: false), .sent)
+        let new = IndieCrumb(endpoint: URL(string: "https://x.test/")!, key: "ic_pub_test", enabled: true, version: "1.2.4",
+                             build: "46", directory: dir, transport: m.transport, now: { clock.t })
+        let u = Usage(new)
+        u.recordUse()
+        XCTAssertEqual(u.pingIfDue(pro: false), .sent)
+        XCTAssertNil(u.pingIfDue(pro: false))
+        XCTAssertEqual(m.sent.count, 2)
+        let v = m.json(1)
+        XCTAssertEqual(v["prev"] as? String, "1.2.3")
+        XCTAssertEqual(v["version"] as? String, "1.2.4")
+        XCTAssertEqual(v["d"] as? Int, 1)
+        XCTAssertEqual(v["m"] as? Int, 0)
+        XCTAssertEqual(v["uses"] as? Int, 1)
+        // State from an older SDK (no lastVersion) on the same day: nothing until tomorrow.
+        try Data(#"{"lastDay":\#(Int(clock.t.timeIntervalSince1970 / 86400)),"lastMonth":1,"uses":0,"counters":{}}"#.utf8)
+            .write(to: u.file)
+        XCTAssertNil(u.pingIfDue(pro: false))
+        XCTAssertEqual(m.sent.count, 2)
+        XCTAssertNil(m.json(0)["prev"])
+    }
+
     func testFailedPingKeepsCounts() {
         let m = Mock()
         m.replies = [nil]

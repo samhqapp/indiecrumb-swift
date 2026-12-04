@@ -12,6 +12,7 @@ public final class Usage: @unchecked Sendable {
     struct Counts: Codable {
         var lastDay: Int?
         var lastMonth: Int?
+        var lastVersion: String?
         var uses = 0
         var counters: [String: Int] = [:]
     }
@@ -86,8 +87,9 @@ public final class Usage: @unchecked Sendable {
         }
     }
 
-    /// Sends the ping when none went today (UTC). Nil when not due. Blocking. A failed ping keeps its
-    /// counts for the next try; it is never queued, so a late ping can't count for the wrong day.
+    /// Sends the ping when none went today (UTC), or a move ping (`prev`) when the app updated since today's
+    /// ping. Nil when not due. Blocking. A failed ping keeps its counts for the next try; it is never queued,
+    /// so a late ping can't count for the wrong day.
     @discardableResult public func pingIfDue(pro: Bool) -> Delivery? {
         guard core.isEnabled, !core.isDevBuild else { return .off }
         let t = core.now()
@@ -97,12 +99,14 @@ public final class Usage: @unchecked Sendable {
         let ym = cal.dateComponents([.year, .month], from: t)
         let month = ym.year! * 12 + ym.month! - 1
         let c = lock.withLock { load() }
-        if c.lastDay == day { return nil }
-        let body: [String: Any] = [
+        let prev = c.lastDay == day ? c.lastVersion : nil
+        if c.lastDay == day && (prev == nil || prev == core.version) { return nil }
+        var body: [String: Any] = [
             "version": core.version, "build": core.build, "os": Platform.os, "os_major": Platform.osMajor,
             "arch": Platform.arch, "d": 1, "m": c.lastMonth == month ? 0 : 1, "uses": min(c.uses, 1023),
             "pro": pro, "counters": c.counters, "channel": channel.rawValue,
         ]
+        if let prev { body["prev"] = prev; body["m"] = 0 }
         guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return nil }
         let res = core.sendNow(route: Self.route, body: data, install: true)
         switch res {
@@ -110,6 +114,7 @@ public final class Usage: @unchecked Sendable {
             change { now in
                 now.lastDay = day
                 now.lastMonth = month
+                now.lastVersion = core.version
                 now.uses = max(0, now.uses - c.uses)
                 for (k, v) in c.counters {
                     let left = (now.counters[k] ?? 0) - v
